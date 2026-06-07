@@ -30,6 +30,10 @@ static char* s_very_secure_hasing(cstr password) {
 	return hash;
 }
 
+static void s_clean_stale_sessions() {
+	// TODO:
+}
+
 static sqlite3* s_db = nullptr;
 
 // returns users(id), -1 on invalid
@@ -239,7 +243,7 @@ db_error_t db_add_employee(bool admin, cstr name, cstr password, token_t token) 
 	return DBERROR_NONE;
 }
 
-db_error_t db_login_user(cstr email, cstr password, token_t tokenOUT) {
+db_error_t db_login_user(cstr email, cstr password, token_t* tokenOUT) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
 
@@ -282,11 +286,11 @@ db_error_t db_login_user(cstr email, cstr password, token_t tokenOUT) {
 	if (rc != SQLITE_DONE)
 		return DBERROR_ANY;
 
-	strcpy(tokenOUT, token);
+	strcpy(*tokenOUT, token);
 	return DBERROR_NONE;
 }
 
-db_error_t db_login_employee(int id, cstr password, token_t tokenOUT) {
+db_error_t db_login_employee(int id, cstr password, token_t* tokenOUT) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
 
@@ -328,6 +332,221 @@ db_error_t db_login_employee(int id, cstr password, token_t tokenOUT) {
 	if (rc != SQLITE_DONE)
 		return DBERROR_ANY;
 
-	strcpy(tokenOUT, token);
+	strcpy(*tokenOUT, token);
+	return DBERROR_NONE;
+}
+
+db_error_t db_remove_user(token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	int id = -1;
+	if ((id = s_verify_user_token(token)) == -1) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "DELETE FROM users WHERE id = ?");
+	sqlite3_bind_int(stmt, 1, id);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_remove_employee(int id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (s_verify_employee_token(token, true)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "DELETE FROM employees WHERE id = ?");
+	sqlite3_bind_int(stmt, 1, id);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_remove_investment(cstr name, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (s_verify_employee_token(token, true)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "DELETE FROM investments WHERE name = ?");
+	sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_remove_unit(cstr invest_name, int num, unit_type_t type, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (s_verify_employee_token(token, true)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "SELECT id FROM investments WHERE name = ?");
+	sqlite3_bind_text(stmt, 1, invest_name, -1, SQLITE_TRANSIENT);
+
+	int rc = sqlite3_step(stmt);
+	if (rc != SQLITE_ROW) {
+		sqlite3_finalize(stmt);
+		return DBERROR_NO_SUCH_ENTRY;
+	}
+	int id = sqlite3_column_int(stmt, 0);
+	sqlite3_finalize(stmt);
+
+	DB_STMT(stmt, "DELETE FROM units WHERE num = ? AND typ = ? AND investment_id = ?");
+	sqlite3_bind_int(stmt, 1, num);
+	sqlite3_bind_text(stmt, 2, (cstr[3]){"F", "S", "P"}[type], -1, SQLITE_TRANSIENT);
+	sqlite3_bind_int(stmt, 3, id);
+
+	rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_remove_interest(int unit_id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	int id = -1;
+	if ((id = s_verify_user_token(token)) == -1) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "DELETE FROM interests WHERE user_id = ? AND unit_id = ?");
+	sqlite3_bind_int(stmt, 1, id);
+	sqlite3_bind_int(stmt, 2, unit_id);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_reserve_unit(int unit_id, int user_id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (s_verify_employee_token(token, false)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "UPDATE interests "
+				  "SET status = 'R' "
+				  "WHERE user_id = ? "
+				  "	AND unit_id = ? "
+				  "	AND EXISTS ( "
+				  "		SELECT 1 "
+				  "		FROM units "
+				  "		WHERE id = interests.unit_id AND status = 'A')");
+	sqlite3_bind_int(stmt, 1, user_id);
+	sqlite3_bind_int(stmt, 2, unit_id);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc == SQLITE_CONSTRAINT)
+		return DBERROR_ALREADY_EXISTS;
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_unreserve_unit(int unit_id, int user_id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (s_verify_employee_token(token, false)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "UPDATE interests SET status = 'I' WHERE user_id = ? AND unit_id = ? AND status = 'R'");
+	sqlite3_bind_int(stmt, 1, user_id);
+	sqlite3_bind_int(stmt, 2, unit_id);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_sell_unit(int unit_id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (s_verify_employee_token(token, false)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_exec(s_db, "BEGIN IMMEDIATE", NULL, NULL, NULL);
+
+	sqlite3_stmt* stmt;
+
+	DB_STMT(stmt, "UPDATE units SET status = 'S' WHERE id = ?");
+	sqlite3_bind_int(stmt, 1, unit_id);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE) {
+		sqlite3_exec(s_db, "ROLLBACK", NULL, NULL, NULL);
+		return DBERROR_ANY;
+	}
+
+	if (sqlite3_changes(s_db) == 0) {
+		sqlite3_exec(s_db, "ROLLBACK", NULL, NULL, NULL);
+		return DBERROR_NO_SUCH_ENTRY;
+	}
+
+	DB_STMT(stmt, "DELETE FROM interests WHERE unit_id = ?");
+	sqlite3_bind_int(stmt, 1, unit_id);
+
+	rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE) {
+		sqlite3_exec(s_db, "ROLLBACK", NULL, NULL, NULL);
+		return DBERROR_ANY;
+	}
+
+	sqlite3_exec(s_db, "COMMIT", NULL, NULL, NULL);
+
 	return DBERROR_NONE;
 }

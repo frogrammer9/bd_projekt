@@ -9,21 +9,32 @@ SRCS := $(wildcard $(SRC_DIR)/*.c)
 OBJS := $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(SRCS))
 
 TARGET = webserver
+DB = webserver.db
 
-all: $(TARGET)
+.PHONY: all clean distclean help run db build
+
+all: $(TARGET) $(DB)
 
 $(TARGET): $(OBJS)
 	$(CC) $(OBJS) -o $(TARGET) $(LDFLAGS)
 
+$(DB):
+	@sqlite3 $(DB) < table.sql
+
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c
 	@mkdir -p $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+build: $(TARGET)
+
+db: $(DB)
 
 clean:
 	@rm -rf $(BUILD_DIR)
 	
 distclean: clean
 	@rm -fr $(TARGET)
+	@rm -fr $(DB)
 
 run: $(TARGET)
 	./$(TARGET)
@@ -33,5 +44,3 @@ help:
 	@echo "run:		build and run the target"
 	@echo "clean:		remove build artifacts"
 	@echo "distclean:	remove generated files"
-
-.PHONY: all clean distclean help run

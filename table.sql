@@ -8,7 +8,7 @@ CREATE TABLE investments (
 CREATE TABLE units (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     investment_id INTEGER NOT NULL,
-    type TEXT NOT NULL CHECK (type IN ('F', 'S', 'P')), -- (flat / storage / parking)
+    typ TEXT NOT NULL CHECK (typ IN ('F', 'S', 'P')), -- (flat / storage / parking)
     num INTEGER NOT NULL,
     price INTEGER NOT NULL CHECK (price >= 0),
     status TEXT NOT NULL DEFAULT 'A' CHECK (status IN ('A', 'S')), -- (available / sold)
@@ -16,7 +16,7 @@ CREATE TABLE units (
 	FOREIGN KEY (investment_id) 
 		REFERENCES investments(id)
 		ON DELETE CASCADE,
-	UNIQUE(investment_id, num)
+	UNIQUE(investment_id, num, typ)
 );
 
 CREATE TABLE users (
