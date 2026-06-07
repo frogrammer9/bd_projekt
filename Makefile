@@ -1,6 +1,6 @@
 CC ?= clang
 CFLAGS = -Wall -Wextra -std=c23 -I./src -Wpedantic -D_DEFAULT_SOURCE
-LDFLAGS = -lsqlite3
+LDFLAGS = -lsqlite3 -luuid
 
 SRC_DIR = src
 BUILD_DIR = build

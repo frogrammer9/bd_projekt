@@ -2,6 +2,9 @@
 #define DB_H
 
 #include "types.h"
+#include <uuid/uuid.h>
+
+typedef char token_t[37];
 
 typedef enum {
 	DBERROR_NONE = 0,
@@ -13,6 +16,8 @@ typedef enum {
 	DBERROR_INVALID_EMAIL,
 	DBERROR_ALREADY_EXISTS,
 	DBERROR_INVALID_NAME,
+	DBERROR_DOES_NOT_EXIST,
+	DBERROR_NO_VALID_SESSION,
 } db_error_t;
 
 typedef enum {
@@ -35,12 +40,14 @@ db_error_t db_open(cstr path);
 db_error_t db_close();
 
 db_error_t db_add_user(cstr email, cstr name, cstr password);
-db_error_t db_add_investment(cstr name, cstr city, cstr desc);
-db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number);
-db_error_t db_add_interest(int user_id, int unit_id, interest_status_t status);
-db_error_t db_add_employee(bool admin, cstr name, cstr password);
+db_error_t db_add_investment(cstr name, cstr city, cstr desc, token_t token);
+db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number, u32 price, token_t token);
+db_error_t db_add_interest(int unit_id, interest_status_t status, token_t token);
+db_error_t db_add_employee(bool admin, cstr name, cstr password, token_t token);
 
-db_error_t db_login_user(cstr email, cstr password, int* idOUT);
+db_error_t db_login_user(cstr email, cstr password, token_t tokenOUT);
+db_error_t db_login_employee(int id, cstr password, token_t tokenOUT);
 
+//TODO: Remove | Change interest | Change unit sold
 
 #endif // !DB_H

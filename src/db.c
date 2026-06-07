@@ -3,6 +3,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <uuid/uuid.h>
+
+#define DB_STMT(stmt, sql)                                                                                                       \
+	do {                                                                                                                         \
+		if (sqlite3_prepare_v2(s_db, sql, -1, &stmt, NULL) != SQLITE_OK) {                                                       \
+			fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));                                                \
+			return DBERROR_ANY;                                                                                                  \
+		}                                                                                                                        \
+	} while (0)
 
 static bool s_is_email_valid(cstr email) {
 	(void)email;
@@ -22,6 +31,49 @@ static char* s_very_secure_hasing(cstr password) {
 }
 
 static sqlite3* s_db = nullptr;
+
+// returns users(id), -1 on invalid
+static int s_verify_user_token(token_t token) {
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "SELECT user_id FROM user_sessions WHERE token = ? AND expires_at > datetime('now')");
+	sqlite3_bind_text(stmt, 1, token, -1, SQLITE_TRANSIENT);
+
+	int rc = sqlite3_step(stmt);
+
+	if (rc != SQLITE_ROW) {
+		sqlite3_finalize(stmt);
+		return -1;
+	}
+
+	int user_id = sqlite3_column_int(stmt, 0);
+	sqlite3_finalize(stmt);
+	return user_id;
+}
+
+static bool s_verify_employee_token(token_t token, bool admin) {
+	sqlite3_stmt* stmt;
+
+	DB_STMT(stmt, "SELECT 1 "
+				  "FROM employee_sessions es "
+				  "WHERE es.token = ? "
+				  "AND es.expires_at > datetime('now') "
+				  "AND (? = 0 OR EXISTS (SELECT 1 "
+				  "	FROM employees e "
+				  "	WHERE e.id = es.employee_id AND e.admin = 1 "
+				  "))");
+	sqlite3_bind_text(stmt, 1, token, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_int(stmt, 2, admin);
+
+	int rc = sqlite3_step(stmt);
+
+	if (rc != SQLITE_ROW) {
+		sqlite3_finalize(stmt);
+		return false;
+	}
+
+	sqlite3_finalize(stmt);
+	return true;
+}
 
 // ==================== Public ====================
 
@@ -52,13 +104,9 @@ db_error_t db_add_user(cstr email, cstr name, cstr password) {
 		return DBERROR_INVALID_EMAIL;
 
 	sqlite3_stmt* stmt;
-	cstr sql = "INSERT INTO users (email, name, password) VALUES (?, ?, ?)";
+	DB_STMT(stmt, "INSERT INTO users (email, name, password) VALUES (?, ?, ?)");
 
 	char* password_hash = s_very_secure_hasing(password);
-	if(sqlite3_prepare_v2(s_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-		return DBERROR_ANY;
-	}
 	sqlite3_bind_text(stmt, 1, email, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(stmt, 3, password_hash, -1, SQLITE_TRANSIENT);
@@ -75,17 +123,15 @@ db_error_t db_add_user(cstr email, cstr name, cstr password) {
 	return DBERROR_NONE;
 }
 
-db_error_t db_add_investment(cstr name, cstr city, cstr desc) {
+db_error_t db_add_investment(cstr name, cstr city, cstr desc, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
+	if (!s_verify_employee_token(token, false)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
 
 	sqlite3_stmt* stmt;
-	cstr sql = "INSERT INTO investments (name, city, description) VALUES (?, ?, ?)";
-
-	if(sqlite3_prepare_v2(s_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-		return DBERROR_ANY;
-	}
+	DB_STMT(stmt, "INSERT INTO investments (name, city, description) VALUES (?, ?, ?)");
 	sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(stmt, 2, city, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(stmt, 3, desc, -1, SQLITE_TRANSIENT);
@@ -101,36 +147,34 @@ db_error_t db_add_investment(cstr name, cstr city, cstr desc) {
 	return DBERROR_NONE;
 }
 
-db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number) {
+db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number, u32 price, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	sqlite3_stmt* stmt;
+	if (!s_verify_employee_token(token, false)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
 	int id = -1;
 
-	cstr sql1 = "SELECT id FROM investments WHERE name = ?";
-	if(sqlite3_prepare_v2(s_db, sql1, -1, &stmt, NULL) != SQLITE_OK) {
-		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-		return DBERROR_ANY;
-	}
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "SELECT id FROM investments WHERE name = ?");
 	sqlite3_bind_text(stmt, 1, invest_name, -1, SQLITE_TRANSIENT);
 
 	int rc = sqlite3_step(stmt);
-	sqlite3_finalize(stmt);
 
-	if (rc != SQLITE_ROW)
+	if (rc != SQLITE_ROW) {
+		sqlite3_finalize(stmt);
 		return DBERROR_INVALID_NAME;
+	}
 
 	id = sqlite3_column_int(stmt, 0);
+	sqlite3_finalize(stmt);
 
-	cstr sql2 = "INSERT INTO units (investment_id, type, num, status) VALUES (?, ?, ?, ?)";
-	if(sqlite3_prepare_v2(s_db, sql2, -1, &stmt, NULL) != SQLITE_OK) {
-		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-		return DBERROR_ANY;
-	}
+	DB_STMT(stmt, "INSERT INTO units (investment_id, type, num, price, status) VALUES (?, ?, ?, ?, ?)");
 	sqlite3_bind_int(stmt, 1, id);
 	sqlite3_bind_text(stmt, 2, (cstr[3]){"F", "S", "P"}[type], -1, SQLITE_TRANSIENT);
 	sqlite3_bind_int(stmt, 3, (int)number);
-	sqlite3_bind_text(stmt, 4, "A", -1, SQLITE_TRANSIENT);
+	sqlite3_bind_int(stmt, 4, (int)price);
+	sqlite3_bind_text(stmt, 5, "A", -1, SQLITE_TRANSIENT);
 
 	rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
@@ -143,17 +187,16 @@ db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number) {
 	return DBERROR_NONE;
 }
 
-db_error_t db_add_interest(int user_id, int unit_id, interest_status_t status) {
+db_error_t db_add_interest(int unit_id, interest_status_t status, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
+	int user_id = -1;
+	if ((user_id = s_verify_user_token(token)) == -1) {
+		return DBERROR_NO_VALID_SESSION;
+	}
 
 	sqlite3_stmt* stmt;
-	cstr sql = "INSERT INTO interests (user_id, unit_id, status) VALUES (?, ?, ?)";
-
-	if(sqlite3_prepare_v2(s_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-		return DBERROR_ANY;
-	}
+	DB_STMT(stmt, "INSERT INTO interests (user_id, unit_id, status) VALUES (?, ?, ?)");
 	sqlite3_bind_int(stmt, 1, user_id);
 	sqlite3_bind_int(stmt, 2, unit_id);
 	sqlite3_bind_text(stmt, 3, (cstr[2]){"I", "R"}[status], -1, SQLITE_TRANSIENT);
@@ -169,18 +212,17 @@ db_error_t db_add_interest(int user_id, int unit_id, interest_status_t status) {
 	return DBERROR_NONE;
 }
 
-db_error_t db_add_employee(bool admin, cstr name, cstr password) {
+db_error_t db_add_employee(bool admin, cstr name, cstr password, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
+	if (!s_verify_employee_token(token, true)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
 
 	sqlite3_stmt* stmt;
-	cstr sql = "INSERT INTO employees (admin, name, password) VALUES (?, ?, ?)";
+	DB_STMT(stmt, "INSERT INTO employees (admin, name, password) VALUES (?, ?, ?)");
 
 	char* password_hash = s_very_secure_hasing(password);
-	if(sqlite3_prepare_v2(s_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-		return DBERROR_ANY;
-	}
 	sqlite3_bind_int(stmt, 1, admin);
 	sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(stmt, 3, password_hash, -1, SQLITE_TRANSIENT);
@@ -197,29 +239,95 @@ db_error_t db_add_employee(bool admin, cstr name, cstr password) {
 	return DBERROR_NONE;
 }
 
-db_error_t db_login_user(cstr email, cstr password, int* idOUT) {
+db_error_t db_login_user(cstr email, cstr password, token_t tokenOUT) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	sqlite3_stmt* stmt;
-	*idOUT = -1;
 
-	cstr sql1 = "SELECT id FROM users WHERE email = ? AND password = ?";
-	if(sqlite3_prepare_v2(s_db, sql1, -1, &stmt, NULL) != SQLITE_OK) {
-		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-		return DBERROR_ANY;
-	}
-	char* password_hash = s_very_secure_hasing(password);
+	int user_id = -1;
+
+	sqlite3_stmt* stmt;
+
+	DB_STMT(stmt, "SELECT id FROM users WHERE email = ? AND password = ?");
+
+	char* hash = s_very_secure_hasing(password);
+
 	sqlite3_bind_text(stmt, 1, email, -1, SQLITE_TRANSIENT);
-	sqlite3_bind_text(stmt, 2, password_hash, -1, SQLITE_TRANSIENT);
-	free(password_hash);
+	sqlite3_bind_text(stmt, 2, hash, -1, SQLITE_TRANSIENT);
+	free(hash);
 
 	int rc = sqlite3_step(stmt);
+	if (rc != SQLITE_ROW) {
+		sqlite3_finalize(stmt);
+		return DBERROR_DOES_NOT_EXIST;
+	}
+	user_id = sqlite3_column_int(stmt, 0);
 	sqlite3_finalize(stmt);
 
-	if (rc != SQLITE_ROW)
-		return DBERROR_INVALID_NAME;
-	
-	*idOUT = sqlite3_column_int(stmt, 0);
+	uuid_t uuid;
+	uuid_generate(uuid);
+	char token[37];
+	uuid_unparse_lower(uuid, token);
+	DB_STMT(stmt, "INSERT INTO user_sessions (user_id, token, expires_at) "
+				  "VALUES (?, ?, datetime('now', '+1 hour')) "
+				  "ON CONFLICT(user_id) DO UPDATE SET "
+				  "token = excluded.token, "
+				  "expires_at = excluded.expires_at");
 
+	sqlite3_bind_int(stmt, 1, user_id);
+	sqlite3_bind_text(stmt, 2, token, -1, SQLITE_TRANSIENT);
+
+	rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+
+	strcpy(tokenOUT, token);
+	return DBERROR_NONE;
+}
+
+db_error_t db_login_employee(int id, cstr password, token_t tokenOUT) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+
+	int employee_id = -1;
+
+	sqlite3_stmt* stmt;
+
+	DB_STMT(stmt, "SELECT id FROM employees WHERE id = ? AND password = ?");
+
+	char* hash = s_very_secure_hasing(password);
+	sqlite3_bind_int(stmt, 1, id);
+	sqlite3_bind_text(stmt, 2, hash, -1, SQLITE_TRANSIENT);
+	free(hash);
+
+	int rc = sqlite3_step(stmt);
+	if (rc != SQLITE_ROW) {
+		sqlite3_finalize(stmt);
+		return DBERROR_DOES_NOT_EXIST;
+	}
+	employee_id = sqlite3_column_int(stmt, 0);
+	sqlite3_finalize(stmt);
+
+	uuid_t uuid;
+	uuid_generate(uuid);
+	char token[37];
+	uuid_unparse_lower(uuid, token);
+	DB_STMT(stmt, "INSERT INTO employee_sessions (employee_id, token, expires_at) "
+				  "VALUES (?, ?, datetime('now', '+1 hour')) "
+				  "ON CONFLICT(employee_id) DO UPDATE SET "
+				  "token = excluded.token, "
+				  "expires_at = excluded.expires_at");
+
+	sqlite3_bind_int(stmt, 1, employee_id);
+	sqlite3_bind_text(stmt, 2, token, -1, SQLITE_TRANSIENT);
+
+	rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+
+	strcpy(tokenOUT, token);
 	return DBERROR_NONE;
 }

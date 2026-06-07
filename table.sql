@@ -10,7 +10,7 @@ CREATE TABLE units (
     investment_id INTEGER NOT NULL,
     type TEXT NOT NULL CHECK (type IN ('F', 'S', 'P')), -- (flat / storage / parking)
     num INTEGER NOT NULL,
-    price INTEGER NOT NULL,
+    price INTEGER NOT NULL CHECK (price >= 0),
     status TEXT NOT NULL DEFAULT 'A' CHECK (status IN ('A', 'S')), -- (available / sold)
 
 	FOREIGN KEY (investment_id) 
@@ -37,7 +37,7 @@ CREATE TABLE interests (
 		REFERENCES users(id)
 		ON DELETE CASCADE,
     FOREIGN KEY (unit_id)
-		REFERENCES units(id),
+		REFERENCES units(id)
 		ON DELETE CASCADE,
 
 	UNIQUE(user_id, unit_id)
@@ -56,7 +56,7 @@ CREATE TABLE employees (
 
 CREATE TABLE user_sessions (
     token TEXT PRIMARY KEY,
-    user_id INTEGER NOT NULL,
+    user_id INTEGER UNIQUE NOT NULL,
     expires_at DATETIME NOT NULL,
 
     FOREIGN KEY (user_id)
@@ -66,7 +66,7 @@ CREATE TABLE user_sessions (
 
 CREATE TABLE employee_sessions (
     token TEXT PRIMARY KEY,
-    employee_id INTEGER NOT NULL,
+    employee_id INTEGER UNIQUE NOT NULL,
     expires_at DATETIME NOT NULL,
 
     FOREIGN KEY (employee_id)
