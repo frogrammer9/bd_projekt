@@ -37,6 +37,8 @@ typedef enum {
 	IS_RESERVED,
 } interest_status_t;
 
+cstr dberror_stringify(db_error_t err);
+
 db_error_t db_open(cstr path);
 db_error_t db_close();
 
@@ -45,7 +47,8 @@ db_error_t db_add_employee(bool admin, cstr name, cstr password, token_t token);
 
 db_error_t db_add_investment(cstr name, cstr city, cstr desc, token_t token);
 db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number, u32 price, token_t token);
-db_error_t db_add_interest(int unit_id, interest_status_t status, token_t token);
+db_error_t db_add_interest(int unit_id, token_t token);
+db_error_t db_add_reservation(int user_id, int unit_id, token_t token);
 
 db_error_t db_login_user(cstr email, cstr password, token_t* tokenOUT);
 db_error_t db_login_employee(int id, cstr password, token_t* tokenOUT);

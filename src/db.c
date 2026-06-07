@@ -30,15 +30,28 @@ static char* s_very_secure_hasing(cstr password) {
 	return hash;
 }
 
-static void s_clean_stale_sessions() {
-	// TODO:
-}
-
 static sqlite3* s_db = nullptr;
+
+static void s_clean_stale_sessions() {
+	sqlite3_stmt* stmt;
+	if (sqlite3_prepare_v2(s_db, "DELETE FROM user_sessions WHERE expires_at < datetime('now')", -1, &stmt, ((void*)0)) != 0) {
+		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+		return;
+	}
+	if (sqlite3_prepare_v2(s_db, "DELETE FROM employee_sessions WHERE expires_at < datetime('now')", -1, &stmt, ((void*)0)) !=
+		0) {
+		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+		return;
+	}
+
+	sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+}
 
 // returns users(id), -1 on invalid
 static int s_verify_user_token(token_t token) {
 	sqlite3_stmt* stmt;
+	s_clean_stale_sessions();
 	DB_STMT(stmt, "SELECT user_id FROM user_sessions WHERE token = ? AND expires_at > datetime('now')");
 	sqlite3_bind_text(stmt, 1, token, -1, SQLITE_TRANSIENT);
 
@@ -57,6 +70,7 @@ static int s_verify_user_token(token_t token) {
 static bool s_verify_employee_token(token_t token, bool admin) {
 	sqlite3_stmt* stmt;
 
+	s_clean_stale_sessions();
 	DB_STMT(stmt, "SELECT 1 "
 				  "FROM employee_sessions es "
 				  "WHERE es.token = ? "
@@ -66,20 +80,35 @@ static bool s_verify_employee_token(token_t token, bool admin) {
 				  "	WHERE e.id = es.employee_id AND e.admin = 1 "
 				  "))");
 	sqlite3_bind_text(stmt, 1, token, -1, SQLITE_TRANSIENT);
-	sqlite3_bind_int(stmt, 2, admin);
+	sqlite3_bind_int(stmt, 2, (admin) ? 1 : 0);
 
 	int rc = sqlite3_step(stmt);
-
-	if (rc != SQLITE_ROW) {
-		sqlite3_finalize(stmt);
-		return false;
-	}
-
 	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_ROW)
+		return false;
 	return true;
 }
 
 // ==================== Public ====================
+
+cstr dberror_stringify(db_error_t err) {
+	static cstr errstrings[] = {
+		"DBERROR_NONE",
+		"DBERROR_ANY",
+		"DBERROR_DB_OPEN",
+		"DBERROR_DB_CLOSED",
+		"DBERROR_FAILED_TO_OPEN",
+		"DBERROR_DB_IS_RO",
+		"DBERROR_INVALID_EMAIL",
+		"DBERROR_ALREADY_EXISTS",
+		"DBERROR_INVALID_NAME",
+		"DBERROR_DOES_NOT_EXIST",
+		"DBERROR_NO_VALID_SESSION",
+		"DBERROR_NO_SUCH_ENTRY",
+	};
+	return errstrings[err];
+}
 
 db_error_t db_open(const cstr path) {
 	if (s_db)
@@ -173,7 +202,7 @@ db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number, u32 price
 	id = sqlite3_column_int(stmt, 0);
 	sqlite3_finalize(stmt);
 
-	DB_STMT(stmt, "INSERT INTO units (investment_id, type, num, price, status) VALUES (?, ?, ?, ?, ?)");
+	DB_STMT(stmt, "INSERT INTO units (investment_id, typ, num, price, status) VALUES (?, ?, ?, ?, ?)");
 	sqlite3_bind_int(stmt, 1, id);
 	sqlite3_bind_text(stmt, 2, (cstr[3]){"F", "S", "P"}[type], -1, SQLITE_TRANSIENT);
 	sqlite3_bind_int(stmt, 3, (int)number);
@@ -191,7 +220,7 @@ db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number, u32 price
 	return DBERROR_NONE;
 }
 
-db_error_t db_add_interest(int unit_id, interest_status_t status, token_t token) {
+db_error_t db_add_interest(int unit_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
 	int user_id = -1;
@@ -200,10 +229,32 @@ db_error_t db_add_interest(int unit_id, interest_status_t status, token_t token)
 	}
 
 	sqlite3_stmt* stmt;
-	DB_STMT(stmt, "INSERT INTO interests (user_id, unit_id, status) VALUES (?, ?, ?)");
+	DB_STMT(stmt, "INSERT INTO interests (user_id, unit_id, status) VALUES (?, ?, 'I')");
 	sqlite3_bind_int(stmt, 1, user_id);
 	sqlite3_bind_int(stmt, 2, unit_id);
-	sqlite3_bind_text(stmt, 3, (cstr[2]){"I", "R"}[status], -1, SQLITE_TRANSIENT);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc == SQLITE_CONSTRAINT)
+		return DBERROR_ALREADY_EXISTS;
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+
+	return DBERROR_NONE;
+}
+
+db_error_t db_add_reservation(int user_id, int unit_id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (!s_verify_employee_token(token, false)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "INSERT INTO interests (user_id, unit_id, status) VALUES (?, ?, 'R')");
+	sqlite3_bind_int(stmt, 1, user_id);
+	sqlite3_bind_int(stmt, 2, unit_id);
 
 	int rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
@@ -248,6 +299,7 @@ db_error_t db_login_user(cstr email, cstr password, token_t* tokenOUT) {
 		return DBERROR_DB_CLOSED;
 
 	int user_id = -1;
+	s_clean_stale_sessions();
 
 	sqlite3_stmt* stmt;
 
@@ -295,6 +347,7 @@ db_error_t db_login_employee(int id, cstr password, token_t* tokenOUT) {
 		return DBERROR_DB_CLOSED;
 
 	int employee_id = -1;
+	s_clean_stale_sessions();
 
 	sqlite3_stmt* stmt;
 
@@ -361,7 +414,7 @@ db_error_t db_remove_user(token_t token) {
 db_error_t db_remove_employee(int id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (s_verify_employee_token(token, true)) {
+	if (!s_verify_employee_token(token, true)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -382,7 +435,7 @@ db_error_t db_remove_employee(int id, token_t token) {
 db_error_t db_remove_investment(cstr name, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (s_verify_employee_token(token, true)) {
+	if (!s_verify_employee_token(token, true)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 	sqlite3_stmt* stmt;
@@ -402,7 +455,7 @@ db_error_t db_remove_investment(cstr name, token_t token) {
 db_error_t db_remove_unit(cstr invest_name, int num, unit_type_t type, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (s_verify_employee_token(token, true)) {
+	if (!s_verify_employee_token(token, true)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 	sqlite3_stmt* stmt;
@@ -458,7 +511,7 @@ db_error_t db_remove_interest(int unit_id, token_t token) {
 db_error_t db_reserve_unit(int unit_id, int user_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (s_verify_employee_token(token, false)) {
+	if (!s_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -489,7 +542,7 @@ db_error_t db_reserve_unit(int unit_id, int user_id, token_t token) {
 db_error_t db_unreserve_unit(int unit_id, int user_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (s_verify_employee_token(token, false)) {
+	if (!s_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -511,7 +564,7 @@ db_error_t db_unreserve_unit(int unit_id, int user_id, token_t token) {
 db_error_t db_sell_unit(int unit_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (s_verify_employee_token(token, false)) {
+	if (!s_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 

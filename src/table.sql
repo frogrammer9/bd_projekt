@@ -73,3 +73,5 @@ CREATE TABLE employee_sessions (
 		REFERENCES employees(id)
 		ON DELETE CASCADE
 );
+
+INSERT INTO employees (admin, name, password) VALUES(1, 'root', 'toor');

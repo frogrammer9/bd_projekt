@@ -19,7 +19,7 @@ $(TARGET): $(OBJS)
 	$(CC) $(OBJS) -o $(TARGET) $(LDFLAGS)
 
 $(DB):
-	@sqlite3 $(DB) < table.sql
+	@sqlite3 $(DB) < $(SRC_DIR)/table.sql
 
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c
 	@mkdir -p $(BUILD_DIR)
@@ -36,8 +36,8 @@ distclean: clean
 	@rm -fr $(TARGET)
 	@rm -fr $(DB)
 
-run: $(TARGET)
-	./$(TARGET)
+run: $(TARGET) $(DB)
+	./$(TARGET) --dbpath $(DB)
 
 help:
 	@echo "help:		print this message"
