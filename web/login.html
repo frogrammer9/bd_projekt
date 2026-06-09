@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+
+<head>
+	<script src="js/htmx.min.js"></script>
+
+	<style>
+		body {
+			margin: 0;
+			height: 100vh;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			font-family: sans-serif;
+		}
+
+		.login-form {
+			display: flex;
+			flex-direction: column;
+			width: 250px;
+			gap: 10px;
+		}
+
+		.login-form input,
+		.login-form button {
+			padding: 8px;
+			font-size: 14px;
+		}
+	</style>
+</head>
+
+<body>
+
+	<h2 style='margin-top: 3rem'>Login</h2>
+
+	<form class='login-form' hx-post="/ep_login" hx-target="#login-result" hx-swap="innerHTML">
+		<input name="email" placeholder="john@doe.com" required>
+		<input name="password" type="password" placeholder="Password" required>
+		<button type="submit">Login</button>
+		<button type="button" onclick="window.location='/index.html'">Go back</button>
+	</form>
+
+	<div id="login-result"></div>
+
+</body>
+
+</html>

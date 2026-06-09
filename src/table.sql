@@ -2,7 +2,8 @@ CREATE TABLE investments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
     city TEXT NOT NULL,
-    description TEXT
+    description TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE units (
@@ -75,3 +76,9 @@ CREATE TABLE employee_sessions (
 );
 
 INSERT INTO employees (admin, name, password) VALUES(1, 'root', 'toor');
+
+-- ==================== Examples ====================
+INSERT INTO investments (name, city, description) VALUES('Berdychowo', 'Wrocław', 'Dziura zabita dechami');
+INSERT INTO investments (name, city, description) VALUES('Krzyki', 'Wrocław', 'AAAAAAAAAAAAAAAAAAAAAAAAA');
+INSERT INTO investments (name, city, description) VALUES('Wrzeszcz', 'Gdańsk', 'AAAAAAAAAAAAAAAAAAAAAAAA');
+INSERT INTO investments (name, city, description) VALUES('Pałac', 'Gołańcz', 'Remont kosztował 2mln xddd');

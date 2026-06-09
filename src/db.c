@@ -1,4 +1,6 @@
 #include "db.h"
+#include "html.h"
+#include "mongoose.h"
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,6 +155,7 @@ db_error_t db_add_user(cstr email, cstr name, cstr password) {
 	if (rc != SQLITE_DONE)
 		return DBERROR_ANY;
 
+	printf("Added user: %s\n", email);
 	return DBERROR_NONE;
 }
 
@@ -339,6 +342,8 @@ db_error_t db_login_user(cstr email, cstr password, token_t* tokenOUT) {
 		return DBERROR_ANY;
 
 	strcpy(*tokenOUT, token);
+
+	printf("User %s logged in\n", email);
 	return DBERROR_NONE;
 }
 
@@ -602,4 +607,152 @@ db_error_t db_sell_unit(int unit_id, token_t token) {
 	sqlite3_exec(s_db, "COMMIT", NULL, NULL, NULL);
 
 	return DBERROR_NONE;
+}
+
+db_error_t db_logout_user(token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "DELETE FROM user_sessions WHERE token = ?");
+	sqlite3_bind_text(stmt, 1, token, -1, SQLITE_TRANSIENT);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	printf("DELETED USER\n");
+	return DBERROR_NONE;
+}
+
+db_error_t db_logout_employee(token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "DELETE FROM employee_sessions WHERE token = ?");
+	sqlite3_bind_text(stmt, 1, token, -1, SQLITE_TRANSIENT);
+
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	if (sqlite3_changes(s_db) == 0)
+		return DBERROR_NO_SUCH_ENTRY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_get_user_name(token_t token, char** nameOUT) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	int id = -1;
+	if ((id = s_verify_user_token(token)) == -1) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "SELECT COALESCE(NULLIF(name, ''), email) FROM users WHERE id = ?");
+	sqlite3_bind_int(stmt, 1, id);
+
+	int rc = sqlite3_step(stmt);
+	db_error_t err = DBERROR_ANY;
+	if (rc == SQLITE_ROW) {
+		*nameOUT = strdup((const char*)sqlite3_column_text(stmt, 0));
+		err = DBERROR_NONE;
+	}
+	sqlite3_finalize(stmt);
+	return err;
+}
+
+html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool interest, db_investments_sort_direction_t sd,
+									token_t token) {
+	if (!s_db)
+		return html_response();
+	int id = s_verify_user_token(token);
+	sqlite3_stmt* stmt;
+	cstr sort_str = nullptr;
+	switch (sd) {
+	case DB_ISD_NAME_ASC:
+		sort_str = "name ASC, city DESC, created_at DESC";
+		break;
+	case DB_ISD_NAME_DESC:
+		sort_str = "name DESC, city DESC, created_at DESC";
+		break;
+	case DB_ISD_CITY_ASC:
+		sort_str = "city ASC, name DESC, created_at DESC";
+		break;
+	case DB_ISD_CITY_DESC:
+		sort_str = "city DESC, name DESC, created_at DESC";
+		break;
+	case DB_ISD_DATE_NEW:
+		sort_str = "created_at DESC, name DESC, city DESC";
+		break;
+	case DB_ISD_DATE_OLD:
+		sort_str = "created_at ASC, name DESC, city DESC";
+		break;
+	default:
+		sort_str = "name ASC, city DESC, created_at DESC";
+		break;
+	}
+	char query[2048] = {0};
+	snprintf(query, sizeof(query),
+			 "SELECT name, city, description, created_at FROM investments "
+			 "WHERE (? IS NULL OR ? IS '' OR name LIKE '%%' || ? || '%%') AND "
+			 "(? IS NULL OR ? IS '' OR city LIKE '%%' || ? || '%%') AND "
+			 "(NOT ? OR EXISTS ( "
+			 "	SELECT 1 FROM units "
+			 "	WHERE investment_id = investments.id AND status = 'A' "
+			 ")) AND "
+			 "(NOT ? OR EXISTS ( "
+			 "	SELECT 1 FROM interests JOIN units ON units.id = interests.unit_id "
+			 "	WHERE units.investment_id = investments.id "
+			 ")) ORDER BY %s",
+			 sort_str);
+	do {
+		if (sqlite3_prepare_v2(s_db, query, -1, &stmt, ((void*)0)) != 0) {
+			fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+			return html_response();
+		}
+	} while (0);
+	if (!name)
+		name = "";
+	sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 3, name, -1, SQLITE_TRANSIENT);
+	if (!city)
+		city = "";
+	sqlite3_bind_text(stmt, 4, city, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 5, city, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 6, city, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_int(stmt, 7, avaliable);
+	sqlite3_bind_int(stmt, 8, (interest && id != -1) ? 1 : 0);
+
+	html_response_t hr = html_response();
+
+	html_response_printf(&hr, "<table>\r\n");
+	html_response_printf(&hr, "<tr>\r\n");
+	html_response_printf(&hr, "<th>Name</th>\r\n");
+	html_response_printf(&hr, "<th>City</th>\r\n");
+	html_response_printf(&hr, "<th>Description</th>\r\n");
+	html_response_printf(&hr, "<th>Created at</th>\r\n");
+	html_response_printf(&hr, "</tr>\r\n");
+	while (sqlite3_step(stmt) == SQLITE_ROW) {
+		cstr name = (cstr)sqlite3_column_text(stmt, 0);
+		cstr city = (cstr)sqlite3_column_text(stmt, 1);
+		cstr desc = (cstr)sqlite3_column_text(stmt, 2);
+		cstr date = (cstr)sqlite3_column_text(stmt, 3);
+		html_response_printf(&hr, "<tr>\r\n");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (name) ? name : "(NULL)");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (city) ? city : "(NULL)");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (desc) ? desc : "(NULL)");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (date) ? date : "(NULL)");
+		html_response_printf(&hr, "</tr>\r\n");
+	}
+	html_response_printf(&hr, "</table>");
+	sqlite3_finalize(stmt);
+	return hr;
 }

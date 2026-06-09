@@ -1,5 +1,5 @@
 CC ?= clang
-CFLAGS = -Wall -Wextra -std=c23 -I./src -Wpedantic -D_DEFAULT_SOURCE
+CFLAGS = -Wall -Wextra -std=c23 -I./src -Wpedantic -D_DEFAULT_SOURCE -g -O0
 LDFLAGS = -lsqlite3 -luuid
 
 SRC_DIR = src
@@ -37,7 +37,7 @@ distclean: clean
 	@rm -fr $(DB)
 
 run: $(TARGET) $(DB)
-	./$(TARGET) --dbpath $(DB)
+	./$(TARGET) --dbpath $(DB) --webpath web/
 
 help:
 	@echo "help:		print this message"
