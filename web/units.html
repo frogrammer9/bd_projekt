@@ -88,13 +88,25 @@
 		tr:hover {
 			background: #f9fafb;
 		}
+
+		.centered_col {
+			text-align: center;
+			vertical-align: middle;
+		}
+
+		.navbar h1 a {
+			color: inherit;
+			text-decoration: none;
+			cursor: default;
+		}
 	</style>
 </head>
 
 <body>
+
 	<nav class="navbar" class="navbar">
 		<div class="left">
-			<h1>Propery viewing website</h1>
+			<h1><a href='/index.html'>Propery viewing website</a></h1>
 		</div>
 
 		<div class="right" hx-get="/ep_navbar" hx-trigger="load" hx-swap="innerHTML"></div>
@@ -102,7 +114,7 @@
 
 	<main>
 		<form hx-get="/ep_units_data" hx-target="#units_table" hx-swap="innerHTML"
-			hx-trigger="change delay:300ms, submit" hx-indicator="#loading">
+			hx-trigger="change delay:300ms, submit, refresh from:body" hx-indicator="#loading">
 
 			<input name="search-name" placeholder="Investment name..." />
 			<select name="sort">
@@ -124,7 +136,7 @@
 
 			<button type="submit">Apply</button>
 		</form>
-		<div id="units_table" hx-get="/ep_units_data" hx-trigger="load" hx-target="#units_table" class='units_table'>
+		<div id="units_table" class='units_table'>
 		</div>
 		<div id="loading" class="htmx-indicator">Loading...</div>
 	</main>

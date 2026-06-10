@@ -24,7 +24,9 @@ static void s_serve_navbar(struct mg_connection* c, struct mg_http_message* hm) 
 	db_error_t err = db_get_user_name(token, &name);
 	if (err == DBERROR_NONE) {
 		mg_http_reply(c, 200, "Content-Type: text/html\r\n",
-					  "<span>👤 %s</span><a href='/index.html' class='btn' hx-post='/ep_logout' hx-swap='none'>Logout</a>", name);
+					  "<a href='/interests.html' class='btn'>My interests</a> <span>👤 %s</span><a href='/index.html' class='btn' "
+					  "hx-post='/ep_logout' hx-swap='none'>Logout</a>",
+					  name);
 	} else {
 		mg_http_reply(c, 200, "Content-Type: text/html\r\n",
 					  "<a href='/login.html' class='btn'>Login</a> <a href='/signup.html' class='btn'>Sign up</a>");
@@ -144,14 +146,20 @@ static void s_serve_units_data(struct mg_connection* c, struct mg_http_message* 
 	mg_http_get_var(&hm->query, "parking", parking, sizeof(parking));
 
 	db_unit_status_t unit_status = DB_US_ALL;
-	if(strncmp(status, "available", sizeof(status)) == 0) unit_status = DB_US_AVAILABLE;
-	else if(strncmp(status, "sold", sizeof(status)) == 0) unit_status = DB_US_SOLD;
-	else if(strncmp(status, "all", sizeof(status)) == 0) unit_status = DB_US_ALL;
+	if (strncmp(status, "available", sizeof(status)) == 0)
+		unit_status = DB_US_AVAILABLE;
+	else if (strncmp(status, "sold", sizeof(status)) == 0)
+		unit_status = DB_US_SOLD;
+	else if (strncmp(status, "all", sizeof(status)) == 0)
+		unit_status = DB_US_ALL;
 	bool is_interest = strncmp(interest, "true", sizeof(status)) == 0;
 	db_unit_type_flag_t type_flags = 0;
-	if(strncmp(flats, "true", sizeof(flats)) == 0) type_flags |= DB_UTF_FLAT;
-	if(strncmp(storgae, "true", sizeof(storgae)) == 0) type_flags |= DB_UTF_STORAGE;
-	if(strncmp(parking, "true", sizeof(parking)) == 0) type_flags |= DB_UTF_PARKING;
+	if (strncmp(flats, "true", sizeof(flats)) == 0)
+		type_flags |= DB_UTF_FLAT;
+	if (strncmp(storgae, "true", sizeof(storgae)) == 0)
+		type_flags |= DB_UTF_STORAGE;
+	if (strncmp(parking, "true", sizeof(parking)) == 0)
+		type_flags |= DB_UTF_PARKING;
 
 	db_unit_sort_direction_t sd = DB_USD_NAME_DESC;
 	if (strncmp(sort, "name_asc", sizeof(sort)) == 0)
@@ -171,6 +179,99 @@ static void s_serve_units_data(struct mg_connection* c, struct mg_http_message* 
 	}
 	mg_http_reply(c, 200, "Content-Type: text/html\r\n", hr.data);
 	html_response_destroy(&hr);
+}
+
+static void s_serve_interests_data(struct mg_connection* c, struct mg_http_message* hm) {
+	token_t token = {0};
+	s_get_token(hm, &token);
+
+	char name[128], sort[32], status[32], flats[32], storgae[32], parking[32];
+	mg_http_get_var(&hm->query, "search-name", name, sizeof(name));
+	mg_http_get_var(&hm->query, "sort", sort, sizeof(sort));
+	mg_http_get_var(&hm->query, "status", status, sizeof(status));
+	mg_http_get_var(&hm->query, "flats", flats, sizeof(flats));
+	mg_http_get_var(&hm->query, "storage", storgae, sizeof(storgae));
+	mg_http_get_var(&hm->query, "parking", parking, sizeof(parking));
+
+	db_interest_status_t interest_status = DB_IS_ALL;
+	if (strncmp(status, "interest", sizeof(status)) == 0)
+		interest_status = DB_IS_INTEREST;
+	else if (strncmp(status, "reservation", sizeof(status)) == 0)
+		interest_status = DB_IS_RESERVATION;
+	else if (strncmp(status, "all", sizeof(status)) == 0)
+		interest_status = DB_IS_ALL;
+	db_unit_type_flag_t type_flags = 0;
+	if (strncmp(flats, "true", sizeof(flats)) == 0)
+		type_flags |= DB_UTF_FLAT;
+	if (strncmp(storgae, "true", sizeof(storgae)) == 0)
+		type_flags |= DB_UTF_STORAGE;
+	if (strncmp(parking, "true", sizeof(parking)) == 0)
+		type_flags |= DB_UTF_PARKING;
+
+	db_unit_sort_direction_t sd = DB_USD_NAME_DESC;
+	if (strncmp(sort, "name_asc", sizeof(sort)) == 0)
+		sd = DB_USD_NAME_ASC;
+	else if (strncmp(sort, "name_desc", sizeof(sort)) == 0)
+		sd = DB_USD_NAME_DESC;
+	else if (strncmp(sort, "price_asc", sizeof(sort)) == 0)
+		sd = DB_USD_PRICE_ASC;
+	else if (strncmp(sort, "price_desc", sizeof(sort)) == 0)
+		sd = DB_USD_PRICE_DESC;
+
+	html_response_t hr = db_list_interests(name, interest_status, type_flags, sd, token);
+	if (!html_response_is_valid(&hr)) {
+		printf("Server failed at: %s:%d\n", __FILE__, __LINE__);
+		mg_http_reply(c, 500, "Content-Type: text/html\r\n", "");
+		return;
+	}
+	mg_http_reply(c, 200, "Content-Type: text/html\r\n", hr.data);
+	html_response_destroy(&hr);
+}
+
+static void s_serve_add_interst(struct mg_connection* c, struct mg_http_message* hm) {
+	token_t token = {0};
+	s_get_token(hm, &token);
+	char unit_id_str[32];
+	mg_http_get_var(&hm->body, "unit_id", unit_id_str, sizeof(unit_id_str));
+	int unit_id = atoi(unit_id_str);
+	db_error_t err = db_add_interest(unit_id, token);
+	switch (err) {
+	case DBERROR_NONE:
+		mg_http_reply(c, 200, "", "OK\r\n");
+		return;
+	case DBERROR_ALREADY_EXISTS:
+		mg_http_reply(c, 208, "", "Already exists\r\n");
+		return;
+	case DBERROR_NO_VALID_SESSION:
+		mg_http_reply(c, 401, "", "No valid user session\r\n");
+		return;
+	default:
+		mg_http_reply(c, 500, "", "Internal server error\r\n");
+		return;
+	}
+}
+
+static void s_serve_rm_interst(struct mg_connection* c, struct mg_http_message* hm) {
+	token_t token = {0};
+	s_get_token(hm, &token);
+	char unit_id_str[32];
+	mg_http_get_var(&hm->body, "unit_id", unit_id_str, sizeof(unit_id_str));
+	int unit_id = atoi(unit_id_str);
+	db_error_t err = db_remove_interest(unit_id, token);
+	switch (err) {
+	case DBERROR_NONE:
+		mg_http_reply(c, 200, "", "OK\r\n");
+		return;
+	case DBERROR_NO_SUCH_ENTRY:
+		mg_http_reply(c, 400, "", "No such entry\r\n");
+		return;
+	case DBERROR_NO_VALID_SESSION:
+		mg_http_reply(c, 401, "", "No valid user session\r\n");
+		return;
+	default:
+		mg_http_reply(c, 500, "", "Internal server error\r\n");
+		return;
+	}
 }
 
 static void s_web_cb(struct mg_connection* c, int ev, void* ev_data) {
@@ -199,6 +300,18 @@ static void s_web_cb(struct mg_connection* c, int ev, void* ev_data) {
 		}
 		if (mg_match(hm->uri, mg_str("/ep_units_data"), nullptr)) {
 			s_serve_units_data(c, hm);
+			return;
+		}
+		if (mg_match(hm->uri, mg_str("/ep_interests_data"), nullptr)) {
+			s_serve_interests_data(c, hm);
+			return;
+		}
+		if (mg_match(hm->uri, mg_str("/ep_add_interest"), nullptr)) {
+			s_serve_add_interst(c, hm);
+			return;
+		}
+		if (mg_match(hm->uri, mg_str("/ep_rm_interest"), nullptr)) {
+			s_serve_rm_interst(c, hm);
 			return;
 		}
 

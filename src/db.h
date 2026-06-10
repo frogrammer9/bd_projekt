@@ -98,4 +98,13 @@ typedef enum {
 html_response_t db_list_units(cstr invest_name, db_unit_status_t status, bool interest, db_unit_type_flag_t type,
 							  db_unit_sort_direction_t sd, token_t token);
 
+typedef enum {
+	DB_IS_INTEREST,
+	DB_IS_RESERVATION,
+	DB_IS_ALL,
+} db_interest_status_t;
+
+html_response_t db_list_interests(cstr invest_name, db_interest_status_t status, db_unit_type_flag_t type,
+								  db_unit_sort_direction_t sd, token_t token);
+
 #endif // !DB_H
