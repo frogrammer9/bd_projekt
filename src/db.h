@@ -2,7 +2,6 @@
 #define DB_H
 
 #include "html.h"
-#include "mongoose.h"
 #include "types.h"
 #include <uuid/uuid.h>
 
@@ -72,11 +71,31 @@ typedef enum {
 	DB_ISD_CITY_DESC,
 	DB_ISD_DATE_NEW,
 	DB_ISD_DATE_OLD,
-} db_investments_sort_direction_t;
+} db_investment_sort_direction_t;
 
-html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool interest, db_investments_sort_direction_t sd,
+html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool interest, db_investment_sort_direction_t sd,
 									token_t token);
 
-// TODO: List
+typedef enum {
+	DB_US_AVAILABLE,
+	DB_US_SOLD,
+	DB_US_ALL,
+} db_unit_status_t;
+
+typedef enum : u8 {
+	DB_UTF_FLAT = 1ull << 0u,
+	DB_UTF_STORAGE = 1ull << 1u,
+	DB_UTF_PARKING = 1ull << 2u,
+} db_unit_type_flag_t;
+
+typedef enum {
+	DB_USD_NAME_ASC,
+	DB_USD_NAME_DESC,
+	DB_USD_PRICE_ASC,
+	DB_USD_PRICE_DESC,
+} db_unit_sort_direction_t;
+
+html_response_t db_list_units(cstr invest_name, db_unit_status_t status, bool interest, db_unit_type_flag_t type,
+							  db_unit_sort_direction_t sd, token_t token);
 
 #endif // !DB_H

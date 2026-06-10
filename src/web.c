@@ -104,23 +104,66 @@ static void s_serve_investment_data(struct mg_connection* c, struct mg_http_mess
 	mg_http_get_var(&hm->query, "status", status, sizeof(status));
 	mg_http_get_var(&hm->query, "interest", interest, sizeof(interest));
 
-	bool is_status = strncmp(status, "available", 9) == 0;
-	bool is_interest = strncmp(interest, "interest", 8) == 0;
-	db_investments_sort_direction_t sd = DB_ISD_NAME_ASC;
-	if (strncmp(sort, "name_asc", 8) == 0)
+	bool is_status = strncmp(status, "available", sizeof(status)) == 0;
+	bool is_interest = strncmp(interest, "interest", sizeof(interest)) == 0;
+	db_investment_sort_direction_t sd = DB_ISD_NAME_DESC;
+	if (strncmp(sort, "name_asc", sizeof(sort)) == 0)
 		sd = DB_ISD_NAME_ASC;
-	else if (strncmp(sort, "name_desc", 8) == 0)
+	else if (strncmp(sort, "name_desc", sizeof(sort)) == 0)
 		sd = DB_ISD_NAME_DESC;
-	else if (strncmp(sort, "city_asc", 8) == 0)
+	else if (strncmp(sort, "city_asc", sizeof(sort)) == 0)
 		sd = DB_ISD_CITY_ASC;
-	else if (strncmp(sort, "city_desc", 8) == 0)
+	else if (strncmp(sort, "city_desc", sizeof(sort)) == 0)
 		sd = DB_ISD_CITY_DESC;
-	else if (strncmp(sort, "date_new", 8) == 0)
+	else if (strncmp(sort, "date_new", sizeof(sort)) == 0)
 		sd = DB_ISD_DATE_NEW;
-	else if (strncmp(sort, "date_old", 8) == 0)
+	else if (strncmp(sort, "date_old", sizeof(sort)) == 0)
 		sd = DB_ISD_DATE_OLD;
 
 	html_response_t hr = db_list_investments(name, city, is_status, is_interest, sd, token);
+	if (!html_response_is_valid(&hr)) {
+		printf("Server failed at: %s:%d\n", __FILE__, __LINE__);
+		mg_http_reply(c, 500, "Content-Type: text/html\r\n", "");
+		return;
+	}
+	mg_http_reply(c, 200, "Content-Type: text/html\r\n", hr.data);
+	html_response_destroy(&hr);
+}
+
+static void s_serve_units_data(struct mg_connection* c, struct mg_http_message* hm) {
+	token_t token = {0};
+	s_get_token(hm, &token);
+
+	char name[128], sort[32], status[32], interest[32], flats[32], storgae[32], parking[32];
+	mg_http_get_var(&hm->query, "search-name", name, sizeof(name));
+	mg_http_get_var(&hm->query, "sort", sort, sizeof(sort));
+	mg_http_get_var(&hm->query, "status", status, sizeof(status));
+	mg_http_get_var(&hm->query, "interest", interest, sizeof(interest));
+	mg_http_get_var(&hm->query, "flats", flats, sizeof(flats));
+	mg_http_get_var(&hm->query, "storage", storgae, sizeof(storgae));
+	mg_http_get_var(&hm->query, "parking", parking, sizeof(parking));
+
+	db_unit_status_t unit_status = DB_US_ALL;
+	if(strncmp(status, "available", sizeof(status)) == 0) unit_status = DB_US_AVAILABLE;
+	else if(strncmp(status, "sold", sizeof(status)) == 0) unit_status = DB_US_SOLD;
+	else if(strncmp(status, "all", sizeof(status)) == 0) unit_status = DB_US_ALL;
+	bool is_interest = strncmp(interest, "true", sizeof(status)) == 0;
+	db_unit_type_flag_t type_flags = 0;
+	if(strncmp(flats, "true", sizeof(flats)) == 0) type_flags |= DB_UTF_FLAT;
+	if(strncmp(storgae, "true", sizeof(storgae)) == 0) type_flags |= DB_UTF_STORAGE;
+	if(strncmp(parking, "true", sizeof(parking)) == 0) type_flags |= DB_UTF_PARKING;
+
+	db_unit_sort_direction_t sd = DB_USD_NAME_DESC;
+	if (strncmp(sort, "name_asc", sizeof(sort)) == 0)
+		sd = DB_USD_NAME_ASC;
+	else if (strncmp(sort, "name_desc", sizeof(sort)) == 0)
+		sd = DB_USD_NAME_DESC;
+	else if (strncmp(sort, "price_asc", sizeof(sort)) == 0)
+		sd = DB_USD_PRICE_ASC;
+	else if (strncmp(sort, "price_desc", sizeof(sort)) == 0)
+		sd = DB_USD_PRICE_DESC;
+
+	html_response_t hr = db_list_units(name, unit_status, is_interest, type_flags, sd, token);
 	if (!html_response_is_valid(&hr)) {
 		printf("Server failed at: %s:%d\n", __FILE__, __LINE__);
 		mg_http_reply(c, 500, "Content-Type: text/html\r\n", "");
@@ -152,6 +195,10 @@ static void s_web_cb(struct mg_connection* c, int ev, void* ev_data) {
 		}
 		if (mg_match(hm->uri, mg_str("/ep_investment_data"), nullptr)) {
 			s_serve_investment_data(c, hm);
+			return;
+		}
+		if (mg_match(hm->uri, mg_str("/ep_units_data"), nullptr)) {
+			s_serve_units_data(c, hm);
 			return;
 		}
 

@@ -1,5 +1,5 @@
 CREATE TABLE investments (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,sql
     name TEXT NOT NULL UNIQUE,
     city TEXT NOT NULL,
     description TEXT,
@@ -82,3 +82,32 @@ INSERT INTO investments (name, city, description) VALUES('Berdychowo', 'Wrocław
 INSERT INTO investments (name, city, description) VALUES('Krzyki', 'Wrocław', 'AAAAAAAAAAAAAAAAAAAAAAAAA');
 INSERT INTO investments (name, city, description) VALUES('Wrzeszcz', 'Gdańsk', 'AAAAAAAAAAAAAAAAAAAAAAAA');
 INSERT INTO investments (name, city, description) VALUES('Pałac', 'Gołańcz', 'Remont kosztował 2mln xddd');
+
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'F', 1, 1234, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'F', 2, 1234, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'F', 3, 1234, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'F', 4, 1234, 'S');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'F', 5, 1234, 'A');
+
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'P', 1, 10, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'P', 2, 10, 'S');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'P', 3, 10, 'A');
+
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'S', 1, 10, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'S', 2, 10, 'S');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Krzyki'), 'S', 3, 10, 'A');
+
+
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'F', 1, 1234, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'F', 2, 1234, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'F', 3, 1234, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'F', 4, 1234, 'S');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'F', 5, 1234, 'A');
+
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'P', 1, 10, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'P', 2, 10, 'S');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'P', 3, 10, 'A');
+
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'S', 1, 10, 'A');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'S', 2, 10, 'S');
+INSERT INTO units (investment_id, typ, num, price, status) VALUES((SELECT id FROM investments WHERE name = 'Wrzeszcz'), 'S', 3, 10, 'A');

@@ -1,6 +1,5 @@
 #include "db.h"
 #include "html.h"
-#include "mongoose.h"
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -668,7 +667,7 @@ db_error_t db_get_user_name(token_t token, char** nameOUT) {
 	return err;
 }
 
-html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool interest, db_investments_sort_direction_t sd,
+html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool interest, db_investment_sort_direction_t sd,
 									token_t token) {
 	if (!s_db)
 		return html_response();
@@ -701,8 +700,8 @@ html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool i
 	char query[2048] = {0};
 	snprintf(query, sizeof(query),
 			 "SELECT name, city, description, created_at FROM investments "
-			 "WHERE (? IS NULL OR ? IS '' OR name LIKE '%%' || ? || '%%') AND "
-			 "(? IS NULL OR ? IS '' OR city LIKE '%%' || ? || '%%') AND "
+			 "WHERE (? = '' OR name LIKE '%%' || ? || '%%') AND "
+			 "(? IS '' OR city LIKE '%%' || ? || '%%') AND "
 			 "(NOT ? OR EXISTS ( "
 			 "	SELECT 1 FROM units "
 			 "	WHERE investment_id = investments.id AND status = 'A' "
@@ -712,24 +711,20 @@ html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool i
 			 "	WHERE units.investment_id = investments.id "
 			 ")) ORDER BY %s",
 			 sort_str);
-	do {
-		if (sqlite3_prepare_v2(s_db, query, -1, &stmt, ((void*)0)) != 0) {
-			fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
-			return html_response();
-		}
-	} while (0);
+	if (sqlite3_prepare_v2(s_db, query, -1, &stmt, ((void*)0)) != 0) {
+		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+		return html_response();
+	}
 	if (!name)
 		name = "";
 	sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT);
-	sqlite3_bind_text(stmt, 3, name, -1, SQLITE_TRANSIENT);
 	if (!city)
 		city = "";
+	sqlite3_bind_text(stmt, 3, city, -1, SQLITE_TRANSIENT);
 	sqlite3_bind_text(stmt, 4, city, -1, SQLITE_TRANSIENT);
-	sqlite3_bind_text(stmt, 5, city, -1, SQLITE_TRANSIENT);
-	sqlite3_bind_text(stmt, 6, city, -1, SQLITE_TRANSIENT);
-	sqlite3_bind_int(stmt, 7, avaliable);
-	sqlite3_bind_int(stmt, 8, (interest && id != -1) ? 1 : 0);
+	sqlite3_bind_int(stmt, 5, avaliable);
+	sqlite3_bind_int(stmt, 6, (interest && id != -1) ? 1 : 0);
 
 	html_response_t hr = html_response();
 
@@ -745,11 +740,120 @@ html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool i
 		cstr city = (cstr)sqlite3_column_text(stmt, 1);
 		cstr desc = (cstr)sqlite3_column_text(stmt, 2);
 		cstr date = (cstr)sqlite3_column_text(stmt, 3);
-		html_response_printf(&hr, "<tr>\r\n");
-		html_response_printf(&hr, "<td>%s</td>\r\n", (name) ? name : "(NULL)");
+		html_response_printf(&hr, "<tr onclick=\"window.location='/units.html?search-name=%s'\">", name);
+		html_response_printf(&hr, "<td>%s</td>\r\n", (name) ? name: "(NULL)");
 		html_response_printf(&hr, "<td>%s</td>\r\n", (city) ? city : "(NULL)");
 		html_response_printf(&hr, "<td>%s</td>\r\n", (desc) ? desc : "(NULL)");
 		html_response_printf(&hr, "<td>%s</td>\r\n", (date) ? date : "(NULL)");
+		html_response_printf(&hr, "</tr>\r\n");
+	}
+	html_response_printf(&hr, "</table>");
+	sqlite3_finalize(stmt);
+	return hr;
+}
+
+html_response_t db_list_units(cstr invest_name, db_unit_status_t status, bool interest, db_unit_type_flag_t type,
+							  db_unit_sort_direction_t sd, token_t token) {
+	if (!s_db)
+		return html_response();
+	int id = s_verify_user_token(token);
+	sqlite3_stmt* stmt;
+	cstr sort_str = nullptr;
+	sort_str = "name ASC";
+	switch (sd) {
+	case DB_USD_NAME_ASC:
+		sort_str = "name ASC";
+		break;
+	case DB_USD_NAME_DESC:
+		sort_str = "name DESC";
+		break;
+	case DB_USD_PRICE_ASC:
+		sort_str = "price ASC";
+		break;
+	case DB_USD_PRICE_DESC:
+		sort_str = "price DESC";
+		break;
+	default:
+		sort_str = "name DESC";
+	}
+	char query[2048] = {0};
+	snprintf(query, sizeof(query),
+			 "SELECT name, typ, num, price, status FROM units JOIN investments ON units.investment_id = investments.id "
+			 "WHERE (? = '' OR investments.name LIKE '%%' || ? || '%%') AND "
+			 "(typ = ? OR typ = ? OR typ = ?) AND "
+			 "(? OR status = ?) AND "
+			 "(NOT ? OR EXISTS ( "
+			 "	SELECT 1 FROM interests "
+			 "	WHERE units.id = interests.unit_id AND interests.user_id = ? "
+			 ")) ORDER BY %s",
+			 sort_str);
+	if (sqlite3_prepare_v2(s_db, query, -1, &stmt, ((void*)0)) != 0) {
+		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+		return html_response();
+	}
+	if (!invest_name)
+		invest_name = "";
+	sqlite3_bind_text(stmt, 1, invest_name, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 2, invest_name, -1, SQLITE_TRANSIENT);
+	if (type & DB_UTF_FLAT)
+		sqlite3_bind_text(stmt, 3, "F", -1, SQLITE_STATIC);
+	else
+		sqlite3_bind_text(stmt, 3, "", -1, SQLITE_STATIC);
+	if (type & DB_UTF_PARKING)
+		sqlite3_bind_text(stmt, 4, "P", -1, SQLITE_STATIC);
+	else
+		sqlite3_bind_text(stmt, 4, "", -1, SQLITE_STATIC);
+	if (type & DB_UTF_STORAGE)
+		sqlite3_bind_text(stmt, 5, "S", -1, SQLITE_STATIC);
+	else
+		sqlite3_bind_text(stmt, 5, "", -1, SQLITE_STATIC);
+	if (status == DB_US_ALL) {
+		sqlite3_bind_int(stmt, 6, 1);
+		sqlite3_bind_text(stmt, 7, "", -1, SQLITE_STATIC);
+	} else if (status == DB_US_AVAILABLE) {
+		sqlite3_bind_int(stmt, 6, 0);
+		sqlite3_bind_text(stmt, 7, "A", -1, SQLITE_STATIC);
+	} else if (status == DB_US_SOLD) {
+		sqlite3_bind_int(stmt, 6, 0);
+		sqlite3_bind_text(stmt, 7, "S", -1, SQLITE_STATIC);
+	}
+	sqlite3_bind_int(stmt, 8, interest);
+	sqlite3_bind_int(stmt, 9, id);
+
+	html_response_t hr = html_response();
+
+	html_response_printf(&hr, "<table>\r\n");
+	html_response_printf(&hr, "<tr>\r\n");
+	html_response_printf(&hr, "<th>Investment</th>\r\n");
+	html_response_printf(&hr, "<th>Type</th>\r\n");
+	html_response_printf(&hr, "<th>Number</th>\r\n");
+	html_response_printf(&hr, "<th>Price</th>\r\n");
+	html_response_printf(&hr, "<th>Status</th>\r\n");
+	html_response_printf(&hr, "</tr>\r\n");
+	while (sqlite3_step(stmt) == SQLITE_ROW) {
+		cstr name = (cstr)sqlite3_column_text(stmt, 0);
+		cstr type = (cstr)sqlite3_column_text(stmt, 1);
+		int num = sqlite3_column_int(stmt, 2);
+		int price = sqlite3_column_int(stmt, 3);
+		cstr stat = (cstr)sqlite3_column_text(stmt, 4);
+		cstr type_str = "";
+		cstr stat_str = "";
+		if (strncmp(type, "F", 1) == 0)
+			type_str = "Flat";
+		else if (strncmp(type, "S", 1) == 0)
+			type_str = "Storage unit";
+		else if (strncmp(type, "P", 1) == 0)
+			type_str = "Parking lot";
+		if (strncmp(stat, "A", 1) == 0)
+			stat_str = "Available";
+		else if (strncmp(stat, "S", 1) == 0)
+			stat_str = "Sold";
+		html_response_printf(&hr, "<tr>\r\n");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (name) ? name : "(NULL)");
+		html_response_printf(&hr, "<td>%s</td>\r\n", type_str);
+		html_response_printf(&hr, "<td>%d</td>\r\n", num);
+		html_response_printf(&hr, "<td>%d</td>\r\n", price);
+		html_response_printf(&hr, "<td>%s</td>\r\n", stat_str);
 		html_response_printf(&hr, "</tr>\r\n");
 	}
 	html_response_printf(&hr, "</table>");

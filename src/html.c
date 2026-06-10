@@ -40,9 +40,7 @@ void html_response_printf(html_response_t* hr, const char* fmt, ...) {
 		va_end(args);
 		assert(n >= 0 && "vsnprintf failed");
 		if ((size_t)n < hr->capacity - hr->size) {
-			printf("N: %u, C: %zu, S: %zu\n", n, hr->capacity, hr->size);
 			hr->size += (size_t)n;
-			printf("N: %u, C: %zu, S: %zu\n", n, hr->capacity, hr->size);
 			break;
 		}
 		s_hr_realloc(hr, (size_t)n + 1);
