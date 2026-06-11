@@ -44,3 +44,4 @@ help:
 	@echo "run:		build and run the target"
 	@echo "clean:		remove build artifacts"
 	@echo "distclean:	remove generated files"
+	@echo "db:		generate the database"

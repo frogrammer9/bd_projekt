@@ -34,6 +34,10 @@ typedef enum {
 
 cstr dberror_stringify(db_error_t err);
 
+// return -1 on invalid
+int db_verify_user_token(token_t token);
+bool db_verify_employee_token(token_t token, bool admin);
+
 db_error_t db_open(cstr path);
 db_error_t db_close();
 
@@ -48,11 +52,14 @@ db_error_t db_add_reservation(int user_id, int unit_id, token_t token);
 db_error_t db_login_user(cstr email, cstr password, token_t* tokenOUT);
 db_error_t db_login_employee(int id, cstr password, token_t* tokenOUT);
 
+db_error_t db_employee_make_admin(int id, token_t token);
+db_error_t db_employee_unmake_admin(int id, token_t token);
+
 db_error_t db_remove_user(token_t token);
 db_error_t db_remove_employee(int id, token_t token);
 
 db_error_t db_remove_investment(cstr name, token_t token);
-db_error_t db_remove_unit(cstr invest_name, int num, unit_type_t type, token_t token);
+db_error_t db_remove_unit(int id, token_t token);
 db_error_t db_remove_interest(int unit_id, token_t token);
 
 db_error_t db_reserve_unit(int unit_id, int user_id, token_t token);
@@ -63,6 +70,7 @@ db_error_t db_logout_user(token_t token);
 db_error_t db_logout_employee(token_t token);
 
 db_error_t db_get_user_name(token_t token, char** nameOUT);
+db_error_t db_get_employee_name(token_t token, char** nameOUT);
 
 typedef enum {
 	DB_ISD_NAME_ASC,
@@ -75,6 +83,9 @@ typedef enum {
 
 html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool interest, db_investment_sort_direction_t sd,
 									token_t token);
+
+html_response_t db_list_investments_options();
+
 
 typedef enum {
 	DB_US_AVAILABLE,
@@ -106,5 +117,15 @@ typedef enum {
 
 html_response_t db_list_interests(cstr invest_name, db_interest_status_t status, db_unit_type_flag_t type,
 								  db_unit_sort_direction_t sd, token_t token);
+
+html_response_t db_list_interests_fe(cstr invest_name, cstr user, db_interest_status_t status, db_unit_type_flag_t type,
+									 db_unit_sort_direction_t sd, token_t token);
+typedef enum {
+	DB_ES_EMPLOYEE,
+	DB_ES_ADMIN,
+	DB_ES_ALL,
+} db_employee_status_t;
+
+html_response_t db_list_employee(cstr name, db_employee_status_t status, token_t token);
 
 #endif // !DB_H

@@ -49,8 +49,9 @@ static void s_clean_stale_sessions() {
 	sqlite3_finalize(stmt);
 }
 
-// returns users(id), -1 on invalid
-static int s_verify_user_token(token_t token) {
+// ==================== Public ====================
+
+int db_verify_user_token(token_t token) {
 	sqlite3_stmt* stmt;
 	s_clean_stale_sessions();
 	DB_STMT(stmt, "SELECT user_id FROM user_sessions WHERE token = ? AND expires_at > datetime('now')");
@@ -68,7 +69,7 @@ static int s_verify_user_token(token_t token) {
 	return user_id;
 }
 
-static bool s_verify_employee_token(token_t token, bool admin) {
+bool db_verify_employee_token(token_t token, bool admin) {
 	sqlite3_stmt* stmt;
 
 	s_clean_stale_sessions();
@@ -90,8 +91,6 @@ static bool s_verify_employee_token(token_t token, bool admin) {
 		return false;
 	return true;
 }
-
-// ==================== Public ====================
 
 cstr dberror_stringify(db_error_t err) {
 	static cstr errstrings[] = {
@@ -161,7 +160,7 @@ db_error_t db_add_user(cstr email, cstr name, cstr password) {
 db_error_t db_add_investment(cstr name, cstr city, cstr desc, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, false)) {
+	if (!db_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -185,7 +184,7 @@ db_error_t db_add_investment(cstr name, cstr city, cstr desc, token_t token) {
 db_error_t db_add_unit(cstr invest_name, unit_type_t type, u32 number, u32 price, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, false)) {
+	if (!db_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 	int id = -1;
@@ -226,7 +225,7 @@ db_error_t db_add_interest(int unit_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
 	int user_id = -1;
-	if ((user_id = s_verify_user_token(token)) == -1) {
+	if ((user_id = db_verify_user_token(token)) == -1) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -249,7 +248,7 @@ db_error_t db_add_interest(int unit_id, token_t token) {
 db_error_t db_add_reservation(int user_id, int unit_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, false)) {
+	if (!db_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -272,7 +271,7 @@ db_error_t db_add_reservation(int user_id, int unit_id, token_t token) {
 db_error_t db_add_employee(bool admin, cstr name, cstr password, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, true)) {
+	if (!db_verify_employee_token(token, true)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -393,11 +392,43 @@ db_error_t db_login_employee(int id, cstr password, token_t* tokenOUT) {
 	return DBERROR_NONE;
 }
 
+db_error_t db_employee_make_admin(int id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (!db_verify_employee_token(token, true))
+		return DBERROR_NO_VALID_SESSION;
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "UPDATE employees SET admin = 1 WHERE id = ?");
+	sqlite3_bind_int(stmt, 1, id);
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	return DBERROR_NONE;
+}
+
+db_error_t db_employee_unmake_admin(int id, token_t token) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (!db_verify_employee_token(token, true))
+		return DBERROR_NO_VALID_SESSION;
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "UPDATE employees SET admin = 0 WHERE id = ?");
+	sqlite3_bind_int(stmt, 1, id);
+	int rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+
+	if (rc != SQLITE_DONE)
+		return DBERROR_ANY;
+	return DBERROR_NONE;
+}
+
 db_error_t db_remove_user(token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
 	int id = -1;
-	if ((id = s_verify_user_token(token)) == -1) {
+	if ((id = db_verify_user_token(token)) == -1) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -418,7 +449,7 @@ db_error_t db_remove_user(token_t token) {
 db_error_t db_remove_employee(int id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, true)) {
+	if (!db_verify_employee_token(token, true)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -439,7 +470,7 @@ db_error_t db_remove_employee(int id, token_t token) {
 db_error_t db_remove_investment(cstr name, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, true)) {
+	if (!db_verify_employee_token(token, true)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 	sqlite3_stmt* stmt;
@@ -456,30 +487,17 @@ db_error_t db_remove_investment(cstr name, token_t token) {
 	return DBERROR_NONE;
 }
 
-db_error_t db_remove_unit(cstr invest_name, int num, unit_type_t type, token_t token) {
+db_error_t db_remove_unit(int id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, true)) {
+	if (!db_verify_employee_token(token, true)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 	sqlite3_stmt* stmt;
-	DB_STMT(stmt, "SELECT id FROM investments WHERE name = ?");
-	sqlite3_bind_text(stmt, 1, invest_name, -1, SQLITE_TRANSIENT);
+	DB_STMT(stmt, "DELETE FROM units WHERE id = ?");
+	sqlite3_bind_int(stmt, 1, id);
 
 	int rc = sqlite3_step(stmt);
-	if (rc != SQLITE_ROW) {
-		sqlite3_finalize(stmt);
-		return DBERROR_NO_SUCH_ENTRY;
-	}
-	int id = sqlite3_column_int(stmt, 0);
-	sqlite3_finalize(stmt);
-
-	DB_STMT(stmt, "DELETE FROM units WHERE num = ? AND typ = ? AND investment_id = ?");
-	sqlite3_bind_int(stmt, 1, num);
-	sqlite3_bind_text(stmt, 2, (cstr[3]){"F", "S", "P"}[type], -1, SQLITE_TRANSIENT);
-	sqlite3_bind_int(stmt, 3, id);
-
-	rc = sqlite3_step(stmt);
 	sqlite3_finalize(stmt);
 
 	if (rc != SQLITE_DONE)
@@ -493,7 +511,7 @@ db_error_t db_remove_interest(int unit_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
 	int id = -1;
-	if ((id = s_verify_user_token(token)) == -1) {
+	if ((id = db_verify_user_token(token)) == -1) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -515,7 +533,7 @@ db_error_t db_remove_interest(int unit_id, token_t token) {
 db_error_t db_reserve_unit(int unit_id, int user_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, false)) {
+	if (!db_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -546,7 +564,7 @@ db_error_t db_reserve_unit(int unit_id, int user_id, token_t token) {
 db_error_t db_unreserve_unit(int unit_id, int user_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, false)) {
+	if (!db_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -568,7 +586,7 @@ db_error_t db_unreserve_unit(int unit_id, int user_id, token_t token) {
 db_error_t db_sell_unit(int unit_id, token_t token) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
-	if (!s_verify_employee_token(token, false)) {
+	if (!db_verify_employee_token(token, false)) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -623,7 +641,6 @@ db_error_t db_logout_user(token_t token) {
 		return DBERROR_ANY;
 	if (sqlite3_changes(s_db) == 0)
 		return DBERROR_NO_SUCH_ENTRY;
-	printf("DELETED USER\n");
 	return DBERROR_NONE;
 }
 
@@ -649,7 +666,7 @@ db_error_t db_get_user_name(token_t token, char** nameOUT) {
 	if (!s_db)
 		return DBERROR_DB_CLOSED;
 	int id = -1;
-	if ((id = s_verify_user_token(token)) == -1) {
+	if ((id = db_verify_user_token(token)) == -1) {
 		return DBERROR_NO_VALID_SESSION;
 	}
 
@@ -667,11 +684,39 @@ db_error_t db_get_user_name(token_t token, char** nameOUT) {
 	return err;
 }
 
+db_error_t db_get_employee_name(token_t token, char** nameOUT) {
+	if (!s_db)
+		return DBERROR_DB_CLOSED;
+	if (!db_verify_employee_token(token, false)) {
+		return DBERROR_NO_VALID_SESSION;
+	}
+
+	sqlite3_stmt* stmt;
+	DB_STMT(stmt, "SELECT name FROM employees JOIN employee_sessions ON employees.id = employee_sessions.employee_id WHERE "
+				  "employee_sessions.token = ?");
+	sqlite3_bind_text(stmt, 1, token, -1, SQLITE_TRANSIENT);
+
+	int rc = sqlite3_step(stmt);
+	db_error_t err = DBERROR_ANY;
+	if (rc == SQLITE_ROW) {
+		*nameOUT = strdup((const char*)sqlite3_column_text(stmt, 0));
+		err = DBERROR_NONE;
+	}
+	sqlite3_finalize(stmt);
+	return err;
+}
+
 html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool interest, db_investment_sort_direction_t sd,
 									token_t token) {
 	if (!s_db)
 		return html_response();
-	int id = s_verify_user_token(token);
+	int id = db_verify_user_token(token);
+	bool admin = false;
+	bool employee = false;
+	if (id == -1) {
+		admin = db_verify_employee_token(token, true);
+		employee = db_verify_employee_token(token, false);
+	}
 	sqlite3_stmt* stmt;
 	cstr sort_str = nullptr;
 	switch (sd) {
@@ -734,17 +779,32 @@ html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool i
 	html_response_printf(&hr, "<th>City</th>\r\n");
 	html_response_printf(&hr, "<th>Description</th>\r\n");
 	html_response_printf(&hr, "<th>Created at</th>\r\n");
+	if (admin)
+		html_response_printf(&hr, "<th>Action</th>\r\n");
 	html_response_printf(&hr, "</tr>\r\n");
 	while (sqlite3_step(stmt) == SQLITE_ROW) {
 		cstr name = (cstr)sqlite3_column_text(stmt, 0);
 		cstr city = (cstr)sqlite3_column_text(stmt, 1);
 		cstr desc = (cstr)sqlite3_column_text(stmt, 2);
 		cstr date = (cstr)sqlite3_column_text(stmt, 3);
-		html_response_printf(&hr, "<tr onclick=\"window.location='/units.html?search-name=%s'\">", name);
+		if (employee)
+			html_response_printf(&hr, "<tr onclick=\"window.location='/admin/units.html?search-name=%s'\">", name);
+		else
+			html_response_printf(&hr, "<tr onclick=\"window.location='/units.html?search-name=%s'\">", name);
 		html_response_printf(&hr, "<td>%s</td>\r\n", (name) ? name : "(NULL)");
 		html_response_printf(&hr, "<td>%s</td>\r\n", (city) ? city : "(NULL)");
 		html_response_printf(&hr, "<td>%s</td>\r\n", (desc) ? desc : "(NULL)");
 		html_response_printf(&hr, "<td>%s</td>\r\n", (date) ? date : "(NULL)");
+		if (admin)
+			html_response_printf(&hr,
+								 "<td class='centered_col'><button type='button' "
+								 "hx-post='/epa_rm_investment' "
+								 "hx-vals='{\"name\": \"%s\"}' "
+								 "hx-trigger='click consume' "
+								 "hx-swap='none' "
+								 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
+								 "Remove</button></td>\r\n",
+								 name);
 		html_response_printf(&hr, "</tr>\r\n");
 	}
 	html_response_printf(&hr, "</table>");
@@ -752,11 +812,32 @@ html_response_t db_list_investments(cstr name, cstr city, bool avaliable, bool i
 	return hr;
 }
 
+html_response_t db_list_investments_options() {
+	sqlite3_stmt* stmt;
+	if (sqlite3_prepare_v2(s_db, "SELECT name FROM investments", -1, &stmt, ((void*)0)) != 0) {
+		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+		return html_response();
+	}
+
+	html_response_t hr = html_response();
+	while (sqlite3_step(stmt) == SQLITE_ROW) {
+		cstr name = (cstr)sqlite3_column_text(stmt, 0);
+		if (!name)
+			name = "(NULL)";
+		html_response_printf(&hr, "<option value='%s'>%s</option>", name, name);
+	}
+	return hr;
+}
+
 html_response_t db_list_units(cstr invest_name, db_unit_status_t status, bool interest, db_unit_type_flag_t type,
 							  db_unit_sort_direction_t sd, token_t token) {
 	if (!s_db)
 		return html_response();
-	int id = s_verify_user_token(token);
+	int id = db_verify_user_token(token);
+	bool admin = false;
+	if (id == -1) {
+		admin = db_verify_employee_token(token, true);
+	}
 	sqlite3_stmt* stmt;
 	cstr sort_str = nullptr;
 	sort_str = "name ASC";
@@ -834,6 +915,8 @@ html_response_t db_list_units(cstr invest_name, db_unit_status_t status, bool in
 	html_response_printf(&hr, "<th>Status</th>\r\n");
 	if (id != -1)
 		html_response_printf(&hr, "<th>Interests</th>\r\n");
+	else if (admin)
+		html_response_printf(&hr, "<th>Action</th>\r\n");
 	html_response_printf(&hr, "</tr>\r\n");
 	while (sqlite3_step(stmt) == SQLITE_ROW) {
 		cstr name = (cstr)sqlite3_column_text(stmt, 0);
@@ -880,7 +963,16 @@ html_response_t db_list_units(cstr invest_name, db_unit_status_t status, bool in
 									 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
 									 "Remove interest</button></td>\r\n",
 									 unit_id);
-		}
+		} else if (admin)
+			html_response_printf(&hr,
+								 "<td class='centered_col'><button type='button' "
+								 "hx-post='/epa_rm_unit' "
+								 "hx-vals='{\"unit_id\": %d}' "
+								 "hx-swap='none' "
+								 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
+								 "Remove</button></td>\r\n",
+								 unit_id);
+
 		html_response_printf(&hr, "</tr>\r\n");
 	}
 	html_response_printf(&hr, "</table>");
@@ -892,7 +984,7 @@ html_response_t db_list_interests(cstr invest_name, db_interest_status_t status,
 								  db_unit_sort_direction_t sd, token_t token) {
 	if (!s_db)
 		return html_response();
-	int id = s_verify_user_token(token);
+	int id = db_verify_user_token(token);
 	sqlite3_stmt* stmt;
 	cstr sort_str = nullptr;
 	sort_str = "name ASC";
@@ -992,16 +1084,232 @@ html_response_t db_list_interests(cstr invest_name, db_interest_status_t status,
 		html_response_printf(&hr, "<td>%d</td>\r\n", num);
 		html_response_printf(&hr, "<td>%d</td>\r\n", price);
 		html_response_printf(&hr, "<td>%s</td>\r\n", stat_str);
+		if (id != -1)
+			html_response_printf(&hr,
+								 "<td class='centered_col'><button type='button' "
+								 "hx-post='/ep_rm_interest' "
+								 "hx-vals='{\"unit_id\": %d}' "
+								 "hx-swap='none' "
+								 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
+								 "Remove</button></td>\r\n",
+								 unit_id);
+		html_response_printf(&hr, "</tr>\r\n");
+	}
+	html_response_printf(&hr, "</table>");
+	sqlite3_finalize(stmt);
+	return hr;
+}
+
+html_response_t db_list_interests_fe(cstr invest_name, cstr user, db_interest_status_t status, db_unit_type_flag_t type,
+									 db_unit_sort_direction_t sd, token_t token) {
+	if (!s_db)
+		return html_response();
+	int id = db_verify_user_token(token);
+	bool employee = false;
+	if (id == -1) {
+		employee = db_verify_employee_token(token, false);
+	}
+	sqlite3_stmt* stmt;
+	cstr sort_str = nullptr;
+	sort_str = "investments.name ASC";
+	switch (sd) {
+	case DB_USD_NAME_ASC:
+		sort_str = "investments.name ASC";
+		break;
+	case DB_USD_NAME_DESC:
+		sort_str = "investments.name DESC";
+		break;
+	case DB_USD_PRICE_ASC:
+		sort_str = "price ASC";
+		break;
+	case DB_USD_PRICE_DESC:
+		sort_str = "price DESC";
+		break;
+	default:
+		sort_str = "investments.name DESC";
+	}
+	char query[2048] = {0};
+	snprintf(query, sizeof(query),
+			 "SELECT investments.name, users.email, units.typ, units.num, units.price, interests.status, units.id, users.id "
+			 "FROM interests "
+			 "JOIN units ON units.id = interests.unit_id "
+			 "JOIN investments ON units.investment_id = investments.id "
+			 "JOIN users ON users.id = interests.user_id "
+			 "WHERE (? = '' OR users.email LIKE '%%' || ? || '%%') AND "
+			 "(? = '' OR investments.name LIKE '%%' || ? || '%%') AND "
+			 "(units.typ = ? OR units.typ = ? OR units.typ = ?) AND "
+			 "(? OR interests.status = ?) "
+			 "ORDER BY %s",
+			 sort_str);
+	if (sqlite3_prepare_v2(s_db, query, -1, &stmt, ((void*)0)) != 0) {
+		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+		return html_response();
+	}
+	if (!invest_name)
+		invest_name = "";
+	if (!user)
+		user = "";
+	sqlite3_bind_text(stmt, 1, user, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 2, user, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 3, invest_name, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 4, invest_name, -1, SQLITE_TRANSIENT);
+	if (type & DB_UTF_FLAT)
+		sqlite3_bind_text(stmt, 5, "F", -1, SQLITE_STATIC);
+	else
+		sqlite3_bind_text(stmt, 5, "", -1, SQLITE_STATIC);
+	if (type & DB_UTF_PARKING)
+		sqlite3_bind_text(stmt, 6, "P", -1, SQLITE_STATIC);
+	else
+		sqlite3_bind_text(stmt, 6, "", -1, SQLITE_STATIC);
+	if (type & DB_UTF_STORAGE)
+		sqlite3_bind_text(stmt, 7, "S", -1, SQLITE_STATIC);
+	else
+		sqlite3_bind_text(stmt, 7, "", -1, SQLITE_STATIC);
+	if (status == DB_IS_ALL) {
+		sqlite3_bind_int(stmt, 8, 1);
+		sqlite3_bind_text(stmt, 9, "", -1, SQLITE_STATIC);
+	} else if (status == DB_IS_INTEREST) {
+		sqlite3_bind_int(stmt, 8, 0);
+		sqlite3_bind_text(stmt, 9, "I", -1, SQLITE_STATIC);
+	} else if (status == DB_IS_RESERVATION) {
+		sqlite3_bind_int(stmt, 8, 0);
+		sqlite3_bind_text(stmt, 9, "R", -1, SQLITE_STATIC);
+	}
+
+	html_response_t hr = html_response();
+
+	html_response_printf(&hr, "<table>\r\n");
+	html_response_printf(&hr, "<tr>\r\n");
+	html_response_printf(&hr, "<th>Investment</th>\r\n");
+	html_response_printf(&hr, "<th>Email</th>\r\n");
+	html_response_printf(&hr, "<th>Type</th>\r\n");
+	html_response_printf(&hr, "<th>Number</th>\r\n");
+	html_response_printf(&hr, "<th>Price</th>\r\n");
+	html_response_printf(&hr, "<th>Status</th>\r\n");
+	if (employee)
+		html_response_printf(&hr, "<th>Actions</th>\r\n");
+	html_response_printf(&hr, "</tr>\r\n");
+	while (sqlite3_step(stmt) == SQLITE_ROW) {
+		cstr name = (cstr)sqlite3_column_text(stmt, 0);
+		cstr email = (cstr)sqlite3_column_text(stmt, 1);
+		cstr type = (cstr)sqlite3_column_text(stmt, 2);
+		int num = sqlite3_column_int(stmt, 3);
+		int price = sqlite3_column_int(stmt, 4);
+		cstr stat = (cstr)sqlite3_column_text(stmt, 5);
+		int unit_id = sqlite3_column_int(stmt, 6);
+		int user_id = sqlite3_column_int(stmt, 7);
+		cstr type_str = "";
+		cstr stat_str = "";
+		if (strncmp(type, "F", 1) == 0)
+			type_str = "Flat";
+		else if (strncmp(type, "S", 1) == 0)
+			type_str = "Storage unit";
+		else if (strncmp(type, "P", 1) == 0)
+			type_str = "Parking lot";
+		if (strncmp(stat, "I", 1) == 0)
+			stat_str = "Interest";
+		else if (strncmp(stat, "R", 1) == 0)
+			stat_str = "Reservation";
+		html_response_printf(&hr, "<tr>\r\n");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (name) ? name : "(NULL)");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (email) ? email : "(NULL)");
+		html_response_printf(&hr, "<td>%s</td>\r\n", type_str);
+		html_response_printf(&hr, "<td>%d</td>\r\n", num);
+		html_response_printf(&hr, "<td>%d</td>\r\n", price);
+		html_response_printf(&hr, "<td>%s</td>\r\n", stat_str);
+		if (employee) {
+			if (strncmp(stat, "I", 1) == 0) {
+				html_response_printf(&hr,
+									 "<td class='centered_col'><button type='button' "
+									 "hx-post='/epa_reserve' "
+									 "hx-vals='{\"user_id\": %d, \"unit_id\": %d}' "
+									 "hx-swap='none' "
+									 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
+									 "Reserve</button></td>\r\n",
+									 user_id, unit_id);
+
+			} else if (strncmp(stat, "R", 1) == 0) {
+				html_response_printf(&hr,
+									 "<td class='centered_col'><button type='button' "
+									 "hx-post='/epa_unreserve' "
+									 "hx-vals='{\"user_id\": %d, \"unit_id\": %d}' "
+									 "hx-swap='none' "
+									 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
+									 "Remove reservation</button>\r\n",
+									 user_id, unit_id);
+				html_response_printf(&hr,
+									 "<button type='button' "
+									 "hx-post='/epa_sell' "
+									 "hx-vals='{\"unit_id\": %d}' "
+									 "hx-swap='none' "
+									 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
+									 "Sell</button></td>\r\n",
+									 unit_id);
+			}
+		}
+		html_response_printf(&hr, "</tr>\r\n");
+	}
+	html_response_printf(&hr, "</table>");
+	sqlite3_finalize(stmt);
+	return hr;
+}
+
+html_response_t db_list_employee(cstr name, db_employee_status_t status, token_t token) {
+	if (!s_db)
+		return html_response();
+	if (!db_verify_employee_token(token, true))
+		return html_response();
+	sqlite3_stmt* stmt;
+	if (!name)
+		name = "";
+	if (sqlite3_prepare_v2(s_db,
+						   "SELECT id, name, admin FROM employees "
+						   "WHERE (? = '' OR name LIKE '%' || ? || '%') "
+						   "AND (? OR admin = ?) ",
+						   -1, &stmt, ((void*)0)) != 0) {
+		fprintf(stderr, "Failed to create stmt: %s\n", sqlite3_errmsg(s_db));
+		return html_response();
+	}
+	sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_text(stmt, 2, name, -1, SQLITE_TRANSIENT);
+	sqlite3_bind_int(stmt, 3, status == DB_ES_ALL);
+	sqlite3_bind_int(stmt, 4, status);
+
+	html_response_t hr = html_response();
+
+	html_response_printf(&hr, "<table>\r\n");
+	html_response_printf(&hr, "<tr>\r\n");
+	html_response_printf(&hr, "<th>ID</th>\r\n");
+	html_response_printf(&hr, "<th>Name</th>\r\n");
+	html_response_printf(&hr, "<th>Role</th>\r\n");
+	html_response_printf(&hr, "<th>Actions</th>\r\n");
+	html_response_printf(&hr, "</tr>\r\n");
+	while (sqlite3_step(stmt) == SQLITE_ROW) {
+		int id = sqlite3_column_int(stmt, 0);
+		cstr name = (cstr)sqlite3_column_text(stmt, 1);
+		int admin = sqlite3_column_int(stmt, 2);
+		html_response_printf(&hr, "<tr>\r\n");
+		html_response_printf(&hr, "<td>%d</td>\r\n", id);
+		html_response_printf(&hr, "<td>%s</td>\r\n", (name) ? name : "(NULL)");
+		html_response_printf(&hr, "<td>%s</td>\r\n", (cstr[2]){"Employee", "Admin"}[admin]);
 		html_response_printf(&hr,
 							 "<td class='centered_col'><button type='button' "
-							 "hx-post='/ep_rm_interest' "
-							 "hx-vals='{\"unit_id\": %d}' "
+							 "hx-post='/epa_%s' "
+							 "hx-vals='{\"id\": %d}' "
+							 "hx-swap='none' "
+							 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
+							 "%s</button>\r\n",
+							 (cstr[2]){"admin", "unadmin"}[admin], id, (cstr[2]){"Make admin", "Remove admin"}[admin]);
+		html_response_printf(&hr,
+							 "<button type='button' "
+							 "hx-post='/epa_rm_employee' "
+							 "hx-vals='{\"id\": %d}' "
 							 "hx-swap='none' "
 							 "hx-on::after-request=\"htmx.trigger(document.body, 'refresh')\">"
 							 "Remove</button></td>\r\n",
-							 unit_id);
-		html_response_printf(&hr, "</tr>\r\n");
+							 id);
 	}
+	html_response_printf(&hr, "</tr>\r\n");
 	html_response_printf(&hr, "</table>");
 	sqlite3_finalize(stmt);
 	return hr;

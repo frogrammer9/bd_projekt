@@ -23,6 +23,7 @@ int main(int argc, char* argv[]) {
 	web_start_server(args.port, args.webpath, &mgr);
 
 	printf("Listening on http://0.0.0.0:%hu ...\n", args.port);
+	printf("Admin page on http://0.0.0.0:%hu/admin ...\n", args.port);
 
 	static struct pollfd pfd = {.fd = STDIN_FILENO, .events = POLLIN};
 	bool server_runs = true;

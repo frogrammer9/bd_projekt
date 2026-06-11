@@ -1,2 +1,12 @@
-This is not secure, but it doesn't have to be since hacking is illegal and so is breaking the law.
+Jest domyślnie dwóch pracowników:
+#1 root (password: root) (admin)
+#2 Jan Przykład (password: 1234)
 
+Wszystko w tym projekcie ma (powinno mieć) instrukcje help.
+
+Zależności:
+APT:		uuid-dev				libsqlite3-dev
+DNF:		libuuid-devel			sqlite3-devel
+PACMAN:		util-linux				sqlite
+PORTAGE:	sys-apps/util-linux		dev-db/sqlite
+APK:		util-linux-dev			sqlite-dev
